@@ -11,6 +11,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/server.mjs ./server.mjs
+COPY --from=build /app/src/server ./src/server
 COPY --from=build /app/dist ./dist
 EXPOSE 3001
 VOLUME ["/app/data"]
