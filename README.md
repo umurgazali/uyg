@@ -35,9 +35,17 @@ Firma yöneticisi SMTP sunucu bilgilerini İş Akışı ekranından kaydedip tes
 
 Bu geliştirme müşteri VPS Agent/Gateway bileşenini içermez. Müşterilerin kendi Türkiye VPS ortamlarına kuruluma geçmeden önce Agent/Gateway, yedekleme ve merkezi sürüm yönetimi ayrıca tamamlanmalıdır.
 
+## Tek firmaya özel sunucu
+
+Bir müşterinin verisini kendi sunucusunda tutmak için her firma adına ayrı Coolify uygulaması oluşturun. Her uygulamada `DEPLOYMENT_MODE=tenant` ve o kuruluma özel `COMPANY_NAME` ayarlayın. `ADMIN_PASSWORD`, `PURCHASING_PASSWORD`, `SUPERADMIN_PASSWORD` ve `SESSION_SECRET` için her kurulumda farklı, güçlü değerler kullanın. İstenirse üç `*_USERNAME` değişkeniyle ilk hesap adlarını belirleyin. HTTPS arkasında `COOKIE_SECURE=true` kullanın.
+
+Her firma uygulamasına ayrı ve kalıcı `/app/data` volume bağlayın. Tenant kurulumu ilk açılışta yalnızca bu firmanın boş veri klasörünü kabul eder; mevcut platform veya başka firma verisi içeren klasörde başlamayı reddeder. Firma adı `COMPANY_NAME` ile yönetilir ve bu kurulumda başka firma eklenemez. İlk `SUPERADMIN_USERNAME` hesabı “Firma Yetkilisi” olarak kendi sunucusundaki kullanıcıları, rolleri, departmanları ve parolaları yönetir. `ADMIN_USERNAME` uygulama içi yönetici, `PURCHASING_USERNAME` satın alma hesabıdır.
+
+Bu kurulumlar birbirinden bağımsızdır: merkezi platform ekranı müşteri VPS'lerini yönetmez ve Agent/Gateway, merkezi yedekleme veya merkezi sürüm yönetimi bu sürümde yoktur. Her firmanın yedeğini ve güncellemesini kendi sunucu kurulumu için ayrıca planlayın.
+
 ## Üretim / Coolify
 
-Coolify'da bu klasör için Dockerfile dağıtımını seçin. Uygulama `3001` portunda çalışır. Kalıcı veriler için `/app/data` yoluna bir volume bağlayın. `ADMIN_PASSWORD`, `PURCHASING_PASSWORD`, `SUPERADMIN_PASSWORD` ve `SESSION_SECRET` ortam değişkenlerini güçlü değerlerle ayarlayın; üretim modu bunlar olmadan başlamaz. Kullanıcı adları için `ADMIN_USERNAME`, `PURCHASING_USERNAME` ve `SUPERADMIN_USERNAME` değerleri de ayarlanabilir.
+Coolify'da bu klasör için Dockerfile dağıtımını seçin. Uygulama `3001` portunda çalışır. Kalıcı veriler için `/app/data` yoluna bir volume bağlayın. `ADMIN_PASSWORD`, `PURCHASING_PASSWORD`, `SUPERADMIN_PASSWORD` ve `SESSION_SECRET` ortam değişkenlerini güçlü değerlerle ayarlayın; üretim modu bunlar olmadan başlamaz. Merkezi platform için `DEPLOYMENT_MODE=platform` (varsayılan), tek firmaya özel sunucu için `DEPLOYMENT_MODE=tenant` ve `COMPANY_NAME` kullanın. Kullanıcı adları için `ADMIN_USERNAME`, `PURCHASING_USERNAME` ve `SUPERADMIN_USERNAME` değerleri de ayarlanabilir.
 
 Bu sürüm yerel inceleme ve iş akışı doğrulaması içindir. Platform ve her şirketin verileri ayrı JSON dosyalarında tutulur; yüksek eşzamanlı üretim yükü için PostgreSQL/nesne depolama altyapısı sonraki ölçekleme aşamasıdır. Stok ve finans kayıtları malzeme satın alma akışı için çalışır; genel depo yönetimi, cari hesaplar, fatura/irsaliye belge saklama ve mevcut bir muhasebe sistemine entegrasyon sonraki aşamadır. İlk CRM kayıtları örnek veridir.
 

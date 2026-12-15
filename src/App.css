@@ -84,3 +84,4 @@
 .app-error-screen p{max-width:520px;margin:0;color:#76857b;line-height:1.6}
 .app-error-screen pre{max-width:min(760px,100%);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;padding:12px 16px;border:1px solid #ead8d3;border-radius:8px;background:#fff8f6;color:#8b3f32;text-align:left;font:13px/1.55 ui-monospace,Consolas,monospace}
 .app-error-screen button{border:0;border-radius:7px;padding:10px 16px;background:#245b49;color:white;font:600 14px system-ui,sans-serif;cursor:pointer}
+:root .tenant-server-card{align-self:stretch}.tenant-server-status{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;border:1px solid #d7e8dc;border-radius:8px;background:#f2f8f3;color:#386448;font-size:calc(10px * var(--text-scale,1));line-height:1.5}.tenant-server-status svg{flex:0 0 auto;margin-top:1px}:root[data-theme=dark] .tenant-server-status{background:var(--dark-raised);border-color:var(--dark-line);color:#a6d8b6}

@@ -16,6 +16,9 @@ import './src/server/config/env.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR || path.join(root, 'data');
+const deploymentMode = process.env.DEPLOYMENT_MODE || 'platform';
+const tenantMode = deploymentMode === 'tenant';
+const configuredCompanyName = String(process.env.COMPANY_NAME || '').trim();
 const defaultTenantId = 'company-default';
 const platformFile = path.join(dataDir, 'platform.json');
 const stateFileFor = tenantId => tenantId === defaultTenantId ? path.join(dataDir, 'state.json') : path.join(dataDir, 'companies', `${tenantId}.json`);
@@ -58,6 +61,13 @@ async function initializePlatform() {
   await fs.mkdir(dataDir, { recursive: true });
   try {
     platform = JSON.parse(await fs.readFile(platformFile, 'utf8')); users = platform.users || []; let migrated=false;
+    if (tenantMode) {
+      const localAdmins=users.filter(user=>user.role==='superadmin');
+      if ((platform.companies || []).length !== 1 || localAdmins.length!==1 || localAdmins[0].tenantId!==defaultTenantId || localAdmins[0].roles?.includes('superadmin')) throw new Error('Bu veri klasörü ayrı firma kurulumuyla uyumlu değil. Firma sunucusu için boş ve firmaya özel DATA_DIR kullanın.');
+      const company = platform.companies[0];
+      if (company.id !== defaultTenantId) throw new Error('Firma sunucusu ayarları mevcut firma kimliğiyle uyuşmuyor.');
+      if (company.name !== configuredCompanyName) { company.name = configuredCompanyName; migrated = true; }
+    }
     for(const company of platform.companies||[])if(!company.subscription){company.subscription=DEFAULT_SUBSCRIPTION();migrated=true;}
     for(const user of users)if(user.tenantId&&!Array.isArray(user.roles)){user.roles=[user.role==='manager'?'company_manager':user.role==='purchasing'?'purchasing_staff':'sales_rep'];migrated=true;}
     if(migrated)await savePlatform();
@@ -66,13 +76,14 @@ async function initializePlatform() {
     if (error.code !== 'ENOENT') throw error;
     const bootstrapSecrets=['ADMIN_PASSWORD','PURCHASING_PASSWORD','SUPERADMIN_PASSWORD'].filter(key=>!process.env[key]);
     if(bootstrapSecrets.length)throw new Error(`İlk kurulum için ${bootstrapSecrets.join(', ')} ortam değişkenlerini ayarlayın; .env.example dosyasını örnek alın.`);
+    const initialUsers = [
+      makeUser({ id: 'u-admin', username: process.env.ADMIN_USERNAME || 'yonetici', name: process.env.ADMIN_NAME || (tenantMode ? 'Firma Yöneticisi' : 'Emre Aydın'), role: 'manager', tenantId: defaultTenantId, password: process.env.ADMIN_PASSWORD }),
+      makeUser({ id: 'u-purchase', username: process.env.PURCHASING_USERNAME || 'satinalma', name: process.env.PURCHASING_NAME || 'Satın Alma Kullanıcısı', role: 'purchasing', tenantId: defaultTenantId, password: process.env.PURCHASING_PASSWORD }),
+    ];
+    initialUsers.push(makeUser({ id: 'u-superadmin', username: process.env.SUPERADMIN_USERNAME || 'superadmin', name: process.env.SUPERADMIN_NAME || (tenantMode ? 'Firma Yetkilisi' : 'Platform Yöneticisi'), role: 'superadmin', tenantId: tenantMode ? defaultTenantId : null, password: process.env.SUPERADMIN_PASSWORD }));
     platform = {
-      companies: [{ id: defaultTenantId, name: 'Marmara Yapı Sistemleri', active: true, subscription: DEFAULT_SUBSCRIPTION(), createdAt: new Date().toISOString() }],
-      users: await Promise.all([
-        makeUser({ id: 'u-admin', username: process.env.ADMIN_USERNAME || 'yonetici', name: process.env.ADMIN_NAME || 'Emre Aydın', role: 'manager', tenantId: defaultTenantId, password: process.env.ADMIN_PASSWORD }),
-        makeUser({ id: 'u-purchase', username: process.env.PURCHASING_USERNAME || 'satinalma', name: process.env.PURCHASING_NAME || 'Satın Alma Kullanıcısı', role: 'purchasing', tenantId: defaultTenantId, password: process.env.PURCHASING_PASSWORD }),
-        makeUser({ id: 'u-superadmin', username: process.env.SUPERADMIN_USERNAME || 'superadmin', name: process.env.SUPERADMIN_NAME || 'Platform Yöneticisi', role: 'superadmin', password: process.env.SUPERADMIN_PASSWORD }),
-      ]),
+      companies: [{ id: defaultTenantId, name: tenantMode ? configuredCompanyName : 'Marmara Yapı Sistemleri', active: true, subscription: DEFAULT_SUBSCRIPTION(), createdAt: new Date().toISOString() }],
+      users: await Promise.all(initialUsers),
     };
     await savePlatform();
   }
@@ -161,7 +172,7 @@ const emptyState = { leads: [], quotes: [], orders: [], tasks: [], activity: [],
 async function readState(tenantId = defaultTenantId) {
   if (stateCache.has(tenantId)) return structuredClone(stateCache.get(tenantId));
   const stateFile = stateFileFor(tenantId);
-  const base = tenantId === defaultTenantId ? seed : emptyState;
+    const base = tenantId === defaultTenantId && !tenantMode ? seed : emptyState;
   await fs.mkdir(dataDir, { recursive: true });
   try {
     const stored = JSON.parse(await fs.readFile(stateFile, 'utf8'));
@@ -252,7 +263,7 @@ async function readBody(req, maxBytes = 2_000_000) {
 }
 async function canCompare(password, user) { const a = Buffer.from(await scryptAsync(password, Buffer.from(user.salt, 'base64'), 64)); const expected = Buffer.from(user.passwordHash, 'base64'); return a.length === expected.length && timingSafeEqual(a, expected); }
 function validateUser(req, res, roles = ['manager', 'purchasing','employee']) { const user = currentUser(req); if (!user) { json(res, 401, { error: 'Oturum açmanız gerekiyor.' }); return null; } if (!roles.some(role=>role===user.role||(user.roles||[]).includes(role))) { json(res, 403, { error: 'Bu işlem için yetkiniz yok.' }); return null; } const module=pathModule(new URL(req.url||'/', 'http://localhost').pathname);const company=companies().find(x=>x.id===user.tenantId);if(module&&!subscriptionAllows(company,module)){json(res,403,{error:'Bu arayüz firmanızın aboneliğinde etkin değil.'});return null;}const context=requestContext.getStore();if(context)context.tenantId=user.tenantId||'platform';return user; }
-function publicUser(user) { const company = companies().find(item => item.id === user.tenantId);const roleIds=user.roles?.length?user.roles:[user.role==='manager'?'company_manager':user.role==='purchasing'?'purchasing_staff':'sales_rep'];const roleNames=roleIds.map(id=>ROLE_MAP.get(id)?.name||id);const entitled=subscriptionAllows(company);const roleModules=userModules({...user,roles:roleIds});const modules=entitled?roleModules.filter(module=>subscriptionAllows(company,module)):[];return { id: user.id, username: user.username, name: user.name, role: user.role, roles:roleIds, roleNames, modules, subscription:company?.subscription||null, tenantId: user.tenantId, companyName: company?.name || '', email: user.email || '', departmentId: user.departmentId || '', emailNotifications: user.emailNotifications !== false }; }
+function publicUser(user) { const company = companies().find(item => item.id === user.tenantId);const roleIds=user.roles?.length?user.roles:[user.role==='manager'?'company_manager':user.role==='purchasing'?'purchasing_staff':'sales_rep'];const roleNames=roleIds.map(id=>ROLE_MAP.get(id)?.name||id);const entitled=subscriptionAllows(company);const roleModules=userModules({...user,roles:roleIds});const modules=entitled?roleModules.filter(module=>subscriptionAllows(company,module)):[];return { id: user.id, username: user.username, name: user.name, role: user.role, roles:roleIds, roleNames, modules, subscription:company?.subscription||null, tenantId: user.tenantId, companyName: company?.name || '', deploymentMode, email: user.email || '', departmentId: user.departmentId || '', emailNotifications: user.emailNotifications !== false }; }
 function scopeStateForUser(state,user){const allowed=new Set(publicUser(user).modules);const scoped={...state};const deny=keys=>keys.forEach(key=>{scoped[key]=[];});if(!allowed.has('crm')&&!allowed.has('reports'))deny(['leads']);if(!allowed.has('quotes')&&!allowed.has('reports'))deny(['quotes']);if(!allowed.has('orders')&&!allowed.has('production')&&!allowed.has('shipping')&&!allowed.has('reports'))deny(['orders']);else if(((user.roles||[]).includes('sales_rep')||(!(user.roles||[]).length&&user.role==='employee'))&&!['manager','purchasing'].includes(user.role))scoped.orders=(state.orders||[]).filter(order=>order.owner===user.name);if(!allowed.has('workflow'))deny(['handoffs','slaPolicies','emailQueue']);if(!allowed.has('stock')&&!allowed.has('material-orders')&&!allowed.has('material-prices'))deny(['materials','materialOrders','stockMovements','stockWarehouses','stockReservations']);else{if(!allowed.has('material-orders'))deny(['materialOrders']);if(!allowed.has('stock'))deny(['stockMovements','stockWarehouses','stockReservations']);}if(!allowed.has('material-requests'))deny(['materialRequests']);if(!allowed.has('finance'))deny(['financeEntries','financeAccounts','financeDocuments','bankStatementRows','financeOperations']);if(!allowed.has('reports')&&user.role==='employee')deny(['auditLog']);return scoped;}
 function encryptSecret(value) { if (!value) return ''; const iv=randomBytes(12);const cipher=createCipheriv('aes-256-gcm',secretKey,iv);const encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return `${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${encrypted.toString('base64')}`; }
 function decryptSecret(value) { if(!value)return '';const [iv,tag,data]=value.split('.');const decipher=createDecipheriv('aes-256-gcm',secretKey,Buffer.from(iv,'base64'));decipher.setAuthTag(Buffer.from(tag,'base64'));return Buffer.concat([decipher.update(Buffer.from(data,'base64')),decipher.final()]).toString('utf8'); }
@@ -459,6 +470,7 @@ const server = createServer((req, res) => requestContext.run({ tenantId: null },
     }
     if (pathname === '/api/admin/companies' && req.method === 'POST') {
       if (!validateUser(req, res, ['superadmin'])) return;
+      if (tenantMode) return json(res,403,{error:'Ayrı firma sunucusunda başka firmalar eklenemez.'});
       return await withStateLock(async () => {
         const body = await readBody(req); const name = String(body.name || '').trim(); const adminName = String(body.adminName || '').trim(); const username = String(body.username || '').trim(); const password = String(body.password || '');
         if (!name || !adminName || !username || password.length < 8) return json(res, 400, { error: 'Şirket adı, yönetici adı, kullanıcı adı ve en az 8 karakterli parola zorunludur.' });
@@ -473,7 +485,7 @@ const server = createServer((req, res) => requestContext.run({ tenantId: null },
     if (pathname === '/api/admin/users' && req.method === 'POST') {
       if (!validateUser(req, res, ['superadmin'])) return;
       return await withStateLock(async () => {
-        const body = await readBody(req); const tenantId = String(body.tenantId || ''); const name = String(body.name || '').trim(); const username = String(body.username || '').trim(); const password = String(body.password || ''); const roleIds=Array.isArray(body.roles)?[...new Set(body.roles)]:[];const email=String(body.email||'').trim();
+        const body = await readBody(req); const tenantId = tenantMode ? defaultTenantId : String(body.tenantId || ''); const name = String(body.name || '').trim(); const username = String(body.username || '').trim(); const password = String(body.password || ''); const roleIds=Array.isArray(body.roles)?[...new Set(body.roles)]:[];const email=String(body.email||'').trim();
         if (!companies().some(company => company.id === tenantId && company.active !== false) || !name || !username || password.length < 8 || !roleIds.length || roleIds.length>5 || roleIds.some(id=>!ROLE_MAP.has(id))) return json(res, 400, { error: 'Aktif şirket, ad, kullanıcı adı, en az bir geçerli rol ve en az 8 karakterli parola zorunludur.' });
         if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json(res,400,{error:'Geçerli bir e-posta adresi girin.'});
         const tenantState=await readState(tenantId);
@@ -486,6 +498,7 @@ const server = createServer((req, res) => requestContext.run({ tenantId: null },
     }
     if (pathname.startsWith('/api/admin/companies/') && req.method === 'PATCH') {
       if (!validateUser(req, res, ['superadmin'])) return;
+      if (tenantMode) return json(res,403,{error:'Firma sunucusu ayarları dağıtım ortamından yönetilir.'});
       return await withStateLock(async () => {
         const id = pathname.slice('/api/admin/companies/'.length); const company = companies().find(item => item.id === id);
         if (!company) return json(res, 404, { error: 'Şirket bulunamadı.' });
@@ -498,7 +511,7 @@ const server = createServer((req, res) => requestContext.run({ tenantId: null },
       if (!validateUser(req, res, ['superadmin'])) return;
       return await withStateLock(async () => {
         const id = pathname.slice('/api/admin/users/'.length); const account = users.find(item => item.id === id && item.role !== 'superadmin');
-        if (!account) return json(res, 404, { error: 'Kullanıcı bulunamadı.' });
+        if (!account || (tenantMode && account.tenantId!==defaultTenantId)) return json(res, 404, { error: 'Kullanıcı bulunamadı.' });
         const body = await readBody(req);
         if(typeof body.email==='string'&&body.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()))return json(res,400,{error:'Geçerli bir e-posta adresi girin.'});
         if(typeof body.departmentId==='string'&&body.departmentId){const tenantState=await readState(account.tenantId);if(!tenantState.departments.some(item=>item.id===body.departmentId))return json(res,400,{error:'Departman bu şirkete ait değil.'});}

@@ -3,6 +3,8 @@ import { z } from 'zod';
 const port = z.coerce.number().int().min(1).max(65535);
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DEPLOYMENT_MODE: z.enum(['platform', 'tenant']).default('platform'),
+  COMPANY_NAME: z.string().trim().min(1).optional(),
   API_PORT: port.optional(),
   PORT: port.optional(),
   DATA_DIR: z.string().min(1).optional(),
@@ -22,6 +24,7 @@ if (!result.success) {
 }
 
 export const env = result.data;
+if (env.DEPLOYMENT_MODE === 'tenant' && !env.COMPANY_NAME) throw new Error('Ayrı firma sunucusu için COMPANY_NAME ayarlayın.');
 if (env.NODE_ENV === 'production') {
   const required = ['ADMIN_PASSWORD', 'PURCHASING_PASSWORD', 'SUPERADMIN_PASSWORD', 'SESSION_SECRET'];
   const missing = required.filter(key => !env[key] || (key === 'SESSION_SECRET' && env[key].length < 32));
