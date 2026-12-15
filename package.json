@@ -1,0 +1,33 @@
+{
+  "name": "prefabrikos",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"npm:api\" \"npm:web\"",
+    "api": "node --env-file=.env server.mjs",
+    "web": "vite",
+    "build": "vite build",
+    "start": "node --env-file=.env server.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^1.91.0",
+    "pino": "^10.4.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.13.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "concurrently": "^8.2.2",
+    "eslint": "^9.13.0",
+    "eslint-plugin-react": "^7.37.2",
+    "eslint-plugin-react-hooks": "^5.0.0",
+    "eslint-plugin-react-refresh": "^0.4.14",
+    "globals": "^15.11.0",
+    "vite": "^6.4.6"
+  }
+}
