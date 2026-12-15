@@ -1,3 +1,4 @@
+
 import { createServer } from 'node:http';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -153,6 +154,7 @@ const seed = {
     { id: 'service', name: 'Teknik Servis', managerUserId: '' },
   ],
   handoffs: [], slaPolicies: [], notifications: [], emailQueue: [], emailSettings: {},
+  materials: [],
 };
 
 const emptyState = { leads: [], quotes: [], orders: [], tasks: [], activity: [], materials: [], materialOrders: [], materialRequests: [], stockMovements: [], stockWarehouses: [{id:'warehouse-main',name:'Merkez Depo',active:true}], stockReservations: [], financeEntries: [], financeAccounts: [], financeDocuments: [], bankStatementRows: [], financeOperations: [], auditLog: [], departments: [...seed.departments], handoffs: [], slaPolicies: [], notifications: [], emailQueue: [], emailSettings: {} };
